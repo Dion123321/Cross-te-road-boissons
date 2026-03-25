@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🍊 DRINK CROSSER</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@800&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  background:#1a0a00;
+  font-family:'Fredoka One',cursive;
+  display:flex;align-items:center;justify-content:center;
+  min-height:100vh;overflow:hidden;
+  user-select:none;
+}
+#wrap{position:relative;width:480px;}
+canvas{
+  display:block;width:480px;height:600px;
+  border-radius:20px;
+  border:4px solid #FF6B00;
+  box-shadow:0 0 0 3px #FFD166,0 20px 60px rgba(0,0,0,.7);
+}
+#hud{
+  position:absolute;top:0;left:0;right:0;
+  display:flex;justify-content:space-between;align-items:center;
+  padding:12px 16px;pointer-events:none;z-index:5;
+}
+.pill{
+  background:rgba(26,10,0,.82);border:2px solid #FF6B00;
+  border-radius:40px;padding:5px 16px;
+  color:#FFD166;font-size:1.2rem;backdrop-filter:blur(4px);
+}
+.pill b{color:#fff}
+#overlay{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:12px;
+  background:rgba(26,10,0,.88);border-radius:16px;
+  backdrop-filter:blur(8px);z-index:20;transition:opacity .3s;
+}
+#overlay.gone{opacity:0;pointer-events:none}
+#overlay h1{
+  font-size:3.2rem;color:#FFD166;line-height:1;
+  text-shadow:0 4px 0 #FF6B00,0 8px 20px rgba(0,0,0,.5);
+}
+#overlay p{
+  font-family:'Nunito',sans-serif;font-weight:800;
+  color:#FFF8F0;font-size:1rem;text-align:center;max-width:300px;line-height:1.6;
+}
+.big-score{
+  font-size:2rem;color:#FF9A3C;
+  border:2px solid #FF6B00;border-radius:40px;padding:5px 24px;
+  background:rgba(255,107,0,.15);
+}
+#btn{
+  padding:12px 48px;font-family:'Fredoka One',cursive;font-size:1.5rem;
+  color:#3D1A00;background:#FFD166;border:none;border-radius:40px;cursor:pointer;
+  box-shadow:0 5px 0 #FF6B00;transition:transform .1s,box-shadow .1s;margin-top:4px;
+}
+#btn:hover{transform:translateY(-3px);box-shadow:0 8px 0 #FF6B00}
+#btn:active{transform:translateY(2px);box-shadow:0 2px 0 #FF6B00}
+#arrows{
+  position:absolute;bottom:12px;left:50%;transform:translateX(-50%);
+  display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px);
+  gap:4px;z-index:10;
+}
+.abtn{
+  width:44px;height:44px;border-radius:10px;border:2px solid rgba(255,107,0,.5);
+  background:rgba(255,107,0,.18);color:#FFD166;font-size:1.4rem;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  backdrop-filter:blur(4px);transition:background .1s;touch-action:none;
+}
+.abtn:active,.abtn.pressed{background:rgba(255,107,0,.55)}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="480" height="600"></canvas>
+  <div id="hud">
+    <div class="pill">🏆 <b id="sc">0</b></div>
+    <div class="pill">🥇 <b id="hi">0</b></div>
+  </div>
+  <div id="overlay">
+    <h1 id="otitle">DRINK CROSSER</h1>
+    <p id="osub">Traverse les rangées sans te faire renverser par une boisson !<br>⬆⬇⬅➡ pour avancer</p>
+    <div class="big-score" id="ofin" style="display:none"></div>
+    <button id="btn">▶ JOUER</button>
+  </div>
+  <div id="arrows">
+    <div></div>
+    <div class="abtn" id="ab-up">▲</div>
+    <div></div>
+    <div class="abtn" id="ab-left">◀</div>
+    <div class="abtn" id="ab-down">▼</div>
+    <div class="abtn" id="ab-right">▶</div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+//  DRINK CROSSER  — Crossy Road style
+// ═══════════════════════════════════════════════
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+const CW=480, CH=600;
+
+// ── grid
+const TILE  = 60;          // tile size in pixels
+const COLS  = 8;           // visible columns (width)
+const VROWS = 10;          // visible rows on screen
+const TOTAL_ROWS = 200;    // world height in rows
+
+// ── row types
+const TYPE_SAFE  = 'safe';
+const TYPE_ROAD  = 'road';
+const TYPE_GRASS = 'grass';
+
+// ── drink catalogue
+const DRINKS=[
+  {em:'🍊',col:'#FF8C00',rim:'#CC5500'},
+  {em:'🧃',col:'#FFD700',rim:'#CC9900'},
+  {em:'🥤',col:'#FF4D6D',rim:'#990022'},
+  {em:'🧋',col:'#8B5E3C',rim:'#4a2810'},
+  {em:'🍵',col:'#90EE90',rim:'#226622'},
+  {em:'🍺',col:'#FFA500',rim:'#994400'},
+  {em:'🍹',col:'#FF69B4',rim:'#991166'},
+  {em:'🥛',col:'#E8E8E8',rim:'#999'},
+  {em:'☕',col:'#4B2C1A',rim:'#1a0a00'},
+  {em:'🍷',col:'#8B0000',rim:'#440000'},
+];
+
+// ── state
+let state='idle';
+let score=0,best=0,frame=0;
+let camRow=0; // which world row is at bottom of screen
+let particles=[],popups=[];
+let moveQueue=[];
+let moveCooldown=0;
+let deathAnim=0;
+
+// ── world rows (generated ahead)
+let worldRows=[];
+
+// ── player
+const pl={
+  row:2,      // world row index (0=bottom safe row, increases upward)
+  col:3,      // column 0..COLS-1
+  px:0,py:0,  // pixel position (animated)
+  tx:0,ty:0,  // target pixel
+  moving:false,
+  hopT:0,     // hop animation 0..1
+  face:'up',
+  dead:false,
+  squish:1,   // squish on land
+};
+
+// ── UI refs
+const scEl =document.getElementById('sc');
+const hiEl =document.getElementById('hi');
+const overlay=document.getElementById('overlay');
+const oTitle =document.getElementById('otitle');
+const oSub   =document.getElementById('osub');
+const oFin   =document.getElementById('ofin');
+const btn    =document.getElementById('btn');
+
+// ════════════════════════════
+//  WORLD GENERATION
+// ════════════════════════════
+function rowColor(type,i){
+  if(type===TYPE_SAFE) return i===0?'#3a8c32':'#4aac40';
+  if(type===TYPE_GRASS) return i%2===0?'#4aac40':'#3a8c32';
+  // road alternating dark/light
+  return i%2===0?'#666':'#777';
+}
+
+function genRow(rowIdx){
+  if(rowIdx<=3) return {type:TYPE_SAFE,drinks:[],dir:1,speed:0,offset:0};
+  // every ~5 rows a safe grass row
+  if(rowIdx%6===0 && rowIdx<TOTAL_ROWS-1) return {type:TYPE_GRASS,drinks:[],dir:1,speed:0,offset:0};
+
+  // road row
+  const dir  = Math.random()<.5?1:-1;
+  const diff = Math.min(1.5, 0.5 + rowIdx*0.012);
+  const speed= (0.5+Math.random()*diff) * dir;
+  const drink= DRINKS[Math.floor(Math.random()*DRINKS.length)];
+
+  // place drinks with gaps
+  const drinks=[];
+  let x = Math.random()*COLS*TILE;
+  const gap = TILE*(3.5+Math.random()*3.0 - diff*0.2);
+  for(let i=0;i<5;i++){
+    drinks.push({x, type:drink});
+    x += gap + Math.random()*30;
+  }
+  return {type:TYPE_ROAD, drinks, dir, speed, offset:0};
+}
+
+function buildWorld(){
+  worldRows=[];
+  for(let i=0;i<TOTAL_ROWS;i++) worldRows.push(genRow(i));
+}
+
+// ════════════════════════════
+//  COORD HELPERS
+// ════════════════════════════
+// World row → screen Y (row 0 = bottom)
+function rowToScreenY(worldRow){
+  return CH - TILE*0.5 - (worldRow - camRow)*TILE;
+}
+function colToScreenX(col){
+  return TILE*0.5 + col*TILE;
+}
+
+// ════════════════════════════
+//  GAME START / END
+// ════════════════════════════
+function startGame(){
+  state='playing';
+  score=0;frame=0;
+  particles=[];popups=[];moveQueue=[];
+  moveCooldown=0;deathAnim=0;
+  buildWorld();
+  pl.row=1;pl.col=3;
+  pl.fromRow=1;pl.fromCol=3;
+  pl.px=colToScreenX(pl.col);
+  pl.py=rowToScreenY(pl.row);
+  pl.moving=false;pl.hopT=1;pl.dead=false;pl.squish=1;pl.face='up';
+  camRow=0;
+  scEl.textContent='0';
+  overlay.classList.add('gone');
+}
+
+function endGame(){
+  state='dead';
+  if(score>best) best=score;
+  hiEl.textContent=best;
+  burst(pl.px,pl.py,'#FF6B00',20);
+  burst(pl.px,pl.py,'#FFD166',14);
+  pl.dead=true;
+  setTimeout(()=>{
+    oTitle.textContent='ÉCRASÉ ! 🫗';
+    oSub.textContent=`Une boisson t'a renversé !${best>0?' Record : '+best:''}`;
+    oFin.style.display='block';
+    oFin.textContent='Score : '+score;
+    btn.textContent='↺ REJOUER';
+    overlay.classList.remove('gone');
+  },900);
+}
+
+// ════════════════════════════
+//  PARTICLES / POPUPS
+// ════════════════════════════
+function burst(x,y,col,n=12){
+  for(let i=0;i<n;i++) particles.push({
+    x,y,vx:(Math.random()-.5)*9,vy:(Math.random()-.5)*9,
+    life:1,col,r:3+Math.random()*5
+  });
+}
+function popup(x,y,txt,col='#FFD166'){
+  popups.push({x,y,txt,col,life:1,vy:-1.8});
+}
+
+// ════════════════════════════
+//  INPUT / MOVEMENT
+// ════════════════════════════
+const keys={};
+document.addEventListener('keydown',e=>{
+  if(keys[e.key]) return;
+  keys[e.key]=true;
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+  if(state==='playing') queueMove(e.key);
+});
+document.addEventListener('keyup',e=>{keys[e.key]=false;});
+
+function queueMove(key){
+  const map={'ArrowUp':'up','ArrowDown':'down','ArrowLeft':'left','ArrowRight':'right'};
+  if(map[key]) moveQueue.push(map[key]);
+}
+
+// mobile arrow buttons
+['up','down','left','right'].forEach(dir=>{
+  const el=document.getElementById('ab-'+dir);
+  el.addEventListener('pointerdown',e=>{
+    e.preventDefault();el.classList.add('pressed');
+    if(state==='playing') moveQueue.push(dir);
+  });
+  el.addEventListener('pointerup',()=>el.classList.remove('pressed'));
+  el.addEventListener('pointerleave',()=>el.classList.remove('pressed'));
+});
+
+// swipe
+let swipeX=0,swipeY=0;
+canvas.addEventListener('touchstart',e=>{
+  swipeX=e.touches[0].clientX;swipeY=e.touches[0].clientY;
+},{passive:true});
+canvas.addEventListener('touchend',e=>{
+  const dx=e.changedTouches[0].clientX-swipeX;
+  const dy=e.changedTouches[0].clientY-swipeY;
+  if(Math.abs(dx)<10&&Math.abs(dy)<10) return;
+  if(Math.abs(dx)>Math.abs(dy)) moveQueue.push(dx>0?'right':'left');
+  else moveQueue.push(dy>0?'down':'up');
+},{passive:true});
+
+btn.addEventListener('click',startGame);
+
+// ════════════════════════════
+//  UPDATE
+// ════════════════════════════
+function update(){
+  frame++;
+  moveCooldown=Math.max(0,moveCooldown-1);
+
+  // scroll drinks on road rows
+  worldRows.forEach(row=>{
+    if(row.type!==TYPE_ROAD) return;
+    row.offset += row.speed;
+    row.drinks.forEach(d=>{
+      d.x += row.speed;
+      // wrap
+      if(row.speed>0 && d.x > COLS*TILE+TILE) d.x -= COLS*TILE+TILE*2;
+      if(row.speed<0 && d.x < -TILE)           d.x += COLS*TILE+TILE*2;
+    });
+  });
+
+  // process move queue
+  if(moveQueue.length>0 && moveCooldown===0 && !pl.moving && !pl.dead){
+    const dir=moveQueue.shift();
+    attemptMove(dir);
+  }
+
+  // hop animation (0→1 over ~8 frames)
+  if(pl.moving){
+    pl.hopT=Math.min(1, pl.hopT+0.13);
+    if(pl.hopT>=1){ pl.moving=false; pl.squish=0.62; }
+  }
+  pl.squish=lerp(pl.squish,1,0.18);
+
+  // pixel position: interpolate from previous cell to current
+  const _t = pl.moving ? pl.hopT : 1;
+  pl.px = colToScreenX(pl.fromCol??pl.col) + (colToScreenX(pl.col) - colToScreenX(pl.fromCol??pl.col)) * _t;
+  pl.py = rowToScreenY(pl.fromRow??pl.row) + (rowToScreenY(pl.row) - rowToScreenY(pl.fromRow??pl.row)) * _t;
+
+  // camera: follow player upward
+  const targetCam = Math.max(0, pl.row - Math.floor(VROWS*0.45));
+  camRow=lerp(camRow,targetCam,0.12);
+
+  // particles / popups
+  particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.18;p.life-=.025;});
+  particles=particles.filter(p=>p.life>0);
+  popups.forEach(p=>{p.y+=p.vy;p.life-=.016;});
+  popups.splice(0,popups.filter(p=>p.life<=0).length);
+
+  // check collision DURING movement too (drink hits player)
+  if(state==='playing' && !pl.dead) checkDrinkHit();
+}
+
+function lerp(a,b,t){return a+(b-a)*t}
+
+function attemptMove(dir){
+  let nr=pl.row, nc=pl.col;
+  if(dir==='up')    nr++;
+  if(dir==='down')  nr--;
+  if(dir==='left')  nc--;
+  if(dir==='right') nc++;
+  nc=Math.max(0,Math.min(COLS-1,nc));
+  nr=Math.max(0,Math.min(TOTAL_ROWS-1,nr));
+  if(nr===pl.row && nc===pl.col) return;
+
+  // save from position for interpolation
+  pl.fromCol=pl.col;
+  pl.fromRow=pl.row;
+  pl.row=nr; pl.col=nc;
+  pl.moving=true;
+  pl.hopT=0;
+  pl.face=dir;
+  moveCooldown=9;
+
+  // update score = max row reached
+  if(nr-1 > score){
+    score=nr-1;
+    scEl.textContent=score;
+    if(score>best){best=score;hiEl.textContent=best;}
+    if(score>0&&score%5===0) popup(colToScreenX(nc),rowToScreenY(nr)-50,'+5 🔥');
+  }
+}
+
+function landCheck(){
+  // nothing special on land for now — collision is continuous
+}
+
+function checkDrinkHit(){
+  if(pl.row<0||pl.row>=worldRows.length) return;
+  const row=worldRows[pl.row];
+  if(row.type!==TYPE_ROAD) return;
+  // if currently hopping and destination is not a road, stay safe
+  if(pl.moving){
+    const dest=worldRows[pl.row];
+    if(!dest||dest.type!==TYPE_ROAD) return;
+  }
+  const px=pl.px, py=pl.py;
+  for(const d of row.drinks){
+    const sx=d.x;
+    const sy=rowToScreenY(pl.row);
+    const dist=Math.abs(sx-px);
+    if(dist<TILE*0.52){
+      endGame();
+      return;
+    }
+  }
+}
+
+// ════════════════════════════
+//  DRAW
+// ════════════════════════════
+function draw(){
+  ctx.clearRect(0,0,CW,CH);
+
+  // background fill
+  ctx.fillStyle='#1a0a00';
+  ctx.fillRect(0,0,CW,CH);
+
+  // draw visible rows bottom to top
+  const visBot = Math.floor(camRow)-1;
+  const visTop = visBot + VROWS + 3;
+  for(let r=visBot; r<=visTop; r++){
+    if(r<0||r>=worldRows.length) continue;
+    drawRow(r);
+  }
+
+  // draw player
+  if(!pl.dead || deathAnim<30) drawPlayer();
+
+  // particles
+  particles.forEach(p=>{
+    ctx.globalAlpha=p.life;
+    ctx.fillStyle=p.col;
+    ctx.beginPath();ctx.arc(p.x,p.y,p.r*p.life,0,Math.PI*2);ctx.fill();
+  });
+  ctx.globalAlpha=1;
+
+  // popups
+  popups.forEach(p=>{
+    ctx.globalAlpha=p.life;
+    ctx.fillStyle=p.col;
+    ctx.font='bold 20px Fredoka One,cursive';
+    ctx.textAlign='center';
+    ctx.fillText(p.txt,p.x,p.y);
+  });
+  ctx.globalAlpha=1;
+
+  // top score fade
+  const fadeH=80;
+  const fade=ctx.createLinearGradient(0,0,0,fadeH);
+  fade.addColorStop(0,'rgba(26,10,0,1)');
+  fade.addColorStop(1,'rgba(26,10,0,0)');
+  ctx.fillStyle=fade;
+  ctx.fillRect(0,0,CW,fadeH);
+
+  // bottom fade
+  const fadeB=ctx.createLinearGradient(0,CH-70,0,CH);
+  fadeB.addColorStop(0,'rgba(26,10,0,0)');
+  fadeB.addColorStop(1,'rgba(26,10,0,1)');
+  ctx.fillStyle=fadeB;
+  ctx.fillRect(0,CH-70,CW,70);
+}
+
+function drawRow(rowIdx){
+  const row=worldRows[rowIdx];
+  const y=rowToScreenY(rowIdx);
+  const top=y-TILE/2, h=TILE;
+
+  // clip to canvas
+  if(top>CH+10||top+h<-10) return;
+
+  // row background
+  let baseCol;
+  if(row.type===TYPE_SAFE)  baseCol=rowIdx%2===0?'#3a8c32':'#329a2a';
+  else if(row.type===TYPE_GRASS) baseCol=rowIdx%2===0?'#4aac40':'#3a9935';
+  else baseCol=rowIdx%2===0?'#5a5a5a':'#666666';
+  ctx.fillStyle=baseCol;
+  ctx.fillRect(0,top,CW,h);
+
+  if(row.type===TYPE_ROAD){
+    // road edge lines
+    ctx.strokeStyle='rgba(255,255,255,.25)';ctx.lineWidth=2;ctx.setLineDash([14,10]);
+    ctx.beginPath();ctx.moveTo(0,top);ctx.lineTo(CW,top);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(0,top+h);ctx.lineTo(CW,top+h);ctx.stroke();
+    ctx.setLineDash([]);
+
+    // speed arrows on road
+    ctx.fillStyle=`rgba(255,255,255,0.04)`;
+    const aw=row.dir>0?'→':'←';
+    ctx.font='28px serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let i=0;i<5;i++) ctx.fillText(aw,50+i*100,y);
+
+    // draw drinks
+    row.drinks.forEach(d=>drawDrink(d.x,y,d.type));
+
+  } else {
+    // grass decoration
+    if(frame%4===0||true){
+      ctx.fillStyle='rgba(0,0,0,.08)';
+      // subtle grid lines
+      for(let c=0;c<COLS;c++){
+        ctx.fillRect(c*TILE,top,1,h);
+      }
+    }
+    // tufts of grass
+    ctx.fillStyle='rgba(0,0,0,.12)';
+    for(let c=0;c<COLS;c++){
+      const seed=(rowIdx*13+c*7)%100;
+      if(seed<30){
+        const tx=c*TILE+TILE/2+(seed%10-5)*4;
+        ctx.beginPath();
+        ctx.arc(tx,y,4,0,Math.PI*2);ctx.fill();
+      }
+    }
+  }
+}
+
+function drawDrink(sx,sy,type){
+  const r=TILE*0.38;
+  ctx.save();
+  ctx.translate(sx,sy);
+
+  // shadow
+  ctx.fillStyle='rgba(0,0,0,.3)';
+  ctx.beginPath();ctx.ellipse(2,r*.5,r*.9,r*.3,0,0,Math.PI*2);ctx.fill();
+
+  // emoji
+  ctx.font=`${r*1.9}px serif`;
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(type.em,0,1);
+
+  ctx.restore();
+}
+
+function drawPlayer(){
+  const x=pl.px;
+  const y=pl.py;
+  const hop=pl.moving ? Math.sin(pl.hopT*Math.PI)*18 : 0;
+  const sq =pl.squish;
+  const scaleX = pl.moving ? (1 + (1-sq)*0.15) : sq;
+  const scaleY = pl.moving ? sq : (0.85+sq*0.15);
+
+  ctx.save();
+  ctx.translate(x,y-hop);
+  ctx.scale(scaleX, scaleY);
+
+  // shadow (on ground, not hopped)
+  ctx.save();ctx.translate(0,hop/scaleY);
+  ctx.fillStyle='rgba(0,0,0,.3)';
+  const shadowScale=1-hop/40;
+  ctx.beginPath();ctx.ellipse(0,24,20*shadowScale,6*shadowScale,0,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+
+  // body
+  const bg=ctx.createLinearGradient(-18,-18,18,18);
+  bg.addColorStop(0,'#FF9A3C');bg.addColorStop(1,'#FF5500');
+  ctx.fillStyle=bg;
+  ctx.beginPath();ctx.roundRect(-18,-22,36,36,10);ctx.fill();
+  ctx.strokeStyle='#CC3300';ctx.lineWidth=3;ctx.stroke();
+
+  // face direction
+  const faceMap={up:[0,-30],down:[0,-10],left:[-14,-20],right:[14,-20]};
+  const [fx,fy]=faceMap[pl.face]||[0,-30];
+
+  // head
+  ctx.fillStyle='#FFDAB9';
+  ctx.beginPath();ctx.arc(fx*.4,fy,16,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#CC8866';ctx.lineWidth=2.5;ctx.stroke();
+
+  // eyes based on direction
+  if(pl.face==='up'){
+    // back of head, just hair
+    ctx.fillStyle='#3D1A00';
+    ctx.beginPath();ctx.arc(0,-30,16,Math.PI,0);ctx.fill();
+  } else {
+    ctx.fillStyle='#2a1208';
+    if(pl.face==='down'){
+      ctx.beginPath();ctx.arc(-5,-22,3,0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.arc(5,-22,3,0,Math.PI*2);ctx.fill();
+      // smile
+      ctx.strokeStyle='#8B4513';ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(0,-18,5,0.1,Math.PI-.1);ctx.stroke();
+    } else if(pl.face==='left'){
+      ctx.beginPath();ctx.arc(-18,-22,3,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='#8B4513';ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(-14,-18,4,0,Math.PI);ctx.stroke();
+    } else {
+      ctx.beginPath();ctx.arc(18,-22,3,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='#8B4513';ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(14,-18,4,0,Math.PI);ctx.stroke();
+    }
+    // hair front
+    ctx.fillStyle='#3D1A00';
+    ctx.beginPath();ctx.arc(fx*.4,fy-14,10,Math.PI,0);ctx.fill();
+  }
+
+  // legs
+  ctx.fillStyle='#1E3A8A';
+  const lA=pl.moving?Math.sin(frame*.32)*10:0;
+  ctx.save();ctx.translate(-10,14);ctx.rotate(lA*.05);
+  ctx.beginPath();ctx.roundRect(-6,0,12,20,5);ctx.fill();ctx.restore();
+  ctx.save();ctx.translate(10,14);ctx.rotate(-lA*.05);
+  ctx.beginPath();ctx.roundRect(-6,0,12,20,5);ctx.fill();ctx.restore();
+
+  // shoes
+  ctx.fillStyle='#0f172a';
+  ctx.beginPath();ctx.ellipse(-10,34+lA*.2,9,5,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(10,34-lA*.2,9,5,0,0,Math.PI*2);ctx.fill();
+
+  ctx.restore();
+}
+
+// ════════════════════════════
+//  MAIN LOOP
+// ════════════════════════════
+function loop(){
+  requestAnimationFrame(loop);
+  if(state==='idle') return;
+  update();
+  draw();
+  if(pl.dead) deathAnim++;
+}
+
+// idle screen — draw static world
+function idleLoop(){
+  if(state!=='idle'){return;}
+  requestAnimationFrame(idleLoop);
+  buildWorld();
+  pl.px=colToScreenX(3);pl.py=rowToScreenY(1);
+  draw();
+}
+
+buildWorld();
+idleLoop();
+loop();
+</script>
+</body>
+</html>
